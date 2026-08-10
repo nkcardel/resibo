@@ -19,10 +19,11 @@ class TransactionAdmin(admin.ModelAdmin):
         "store",
         "transaction_type",
         "total_amount",
+        "needs_review",
         "recorded_at",
         "created_at",
     ]
-    list_filter = ["transaction_type", "store"]
+    list_filter = ["transaction_type", "needs_review", "store"]
     inlines = [LineItemInline]
 
 

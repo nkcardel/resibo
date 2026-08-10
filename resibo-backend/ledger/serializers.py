@@ -22,6 +22,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "receipt_image",
             "recorded_at",
             "created_at",
+            "needs_review",
             "line_items",
         ]
 
