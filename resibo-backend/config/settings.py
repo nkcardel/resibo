@@ -114,8 +114,8 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
-ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 RECEIPT_EXTRACTION_MODEL = os.environ.get(
     "RECEIPT_EXTRACTION_MODEL",
-    "claude-sonnet-4-20250514",
+    "gpt-4o",
 )
