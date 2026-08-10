@@ -19,6 +19,10 @@ def _map_transaction_type(extracted_type: ExtractedType) -> str:
     return extracted_type.value
 
 
+def _map_payment_method(extracted_payment_method) -> str:
+    return extracted_payment_method.value
+
+
 def _line_total(quantity: Decimal, unit_price: Decimal) -> Decimal:
     return quantity * unit_price
 
@@ -71,6 +75,7 @@ def save_receipt_extraction(
     ledger_transaction = Transaction.objects.create(
         store=store,
         transaction_type=transaction_type,
+        payment_method=_map_payment_method(extraction.payment_method),
         total_amount=total_amount,
         notes=extraction.notes or "",
         receipt_image=receipt_image,

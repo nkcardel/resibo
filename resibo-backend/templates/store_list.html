@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Your stores — Resibo{% endblock %}
+
+{% block content %}
+
+{% if error %}
+  <p class="text-sm text-red-600 mb-4">{{ error }}</p>
+{% endif %}
+
+<div class="bg-white rounded-lg border border-gray-200 divide-y divide-gray-100 mb-8">
+  {% for store in stores %}
+    <a href="{% url 'store-dashboard' store.pk %}" class="block px-4 py-3 hover:bg-gray-50 font-medium">
+      {{ store.name }}
+    </a>
+  {% endfor %}
+</div>
+
+<form method="post" class="bg-white rounded-lg border border-gray-200 p-4 max-w-sm">
+  {% csrf_token %}
+  <label class="block text-sm text-gray-500 mb-1" for="store-name">Add a new store</label>
+  <div class="flex gap-2">
+    <input type="text" id="store-name" name="name" required
+           class="flex-1 border border-gray-300 rounded px-3 py-2 text-sm">
+    <button type="submit" class="bg-gray-900 text-white text-sm px-4 py-2 rounded">Add</button>
+  </div>
+</form>
+{% endblock %}

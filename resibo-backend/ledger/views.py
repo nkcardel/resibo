@@ -1,3 +1,9 @@
+from decimal import Decimal, InvalidOperation
+
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views import View
+from django.views.generic import DetailView, TemplateView
 from rest_framework import status
 from rest_framework.generics import ListAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -5,11 +11,17 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ledger.models import Transaction
+from ledger.models import InventoryItem, LineItem, Store, Transaction
 from ledger.schemas import ReceiptExtraction
 from ledger.serializers import ReceiptUploadSerializer, TransactionSerializer
 from ledger.services.ledger import get_or_create_default_store, save_receipt_extraction
 from ledger.services.receipt_extraction import extract_receipt
+
+
+def _get_accessible_store(request, store_id):
+    """A store's owner can always access it; staff can access any store (needed to review corrections)."""
+    queryset = Store.objects.all() if request.user.is_staff else Store.objects.filter(owner=request.user)
+    return get_object_or_404(queryset, pk=store_id)
 
 
 class ReceiptUploadView(APIView):
@@ -22,7 +34,12 @@ class ReceiptUploadView(APIView):
         serializer = ReceiptUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        store = get_or_create_default_store(request.user)
+        store_id = serializer.validated_data.get("store_id")
+        if store_id:
+            store = get_object_or_404(Store, pk=store_id, owner=request.user)
+        else:
+            store = get_or_create_default_store(request.user)
+
         store_name = serializer.validated_data.get("store_name", "").strip()
         if store_name:
             store.name = store_name
@@ -74,3 +91,176 @@ class TransactionsNeedingReviewView(ListAPIView):
             store__owner=self.request.user,
             needs_review=True,
         )
+
+
+class StoreListView(LoginRequiredMixin, View):
+    """Landing page listing all of the user's stores; clicking one opens its dashboard."""
+
+    def get(self, request):
+        stores = list(Store.objects.filter(owner=request.user).order_by("name"))
+        if not stores:
+            stores = [get_or_create_default_store(request.user)]
+        return render(request, "store_list.html", {"stores": stores})
+
+    def post(self, request):
+        name = request.POST.get("name", "").strip()
+        if name:
+            store = Store.objects.create(owner=request.user, name=name)
+            return redirect("store-dashboard", store_id=store.pk)
+        stores = list(Store.objects.filter(owner=request.user).order_by("name"))
+        return render(
+            request,
+            "store_list.html",
+            {"stores": stores, "error": "Store name is required."},
+        )
+
+
+class StoreDashboardView(LoginRequiredMixin, TemplateView):
+    template_name = "dashboard.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        store = _get_accessible_store(self.request, self.kwargs["store_id"])
+        transactions = Transaction.objects.filter(store=store)
+        context["store"] = store
+        context["is_owner"] = store.owner_id == self.request.user.id
+        context["transactions"] = transactions
+        context["review_transactions"] = transactions.filter(
+            needs_review=True, pending_approval=False
+        )
+        context["inventory_items"] = InventoryItem.objects.filter(store=store)
+        if self.request.user.is_staff:
+            context["pending_approvals"] = transactions.filter(pending_approval=True)
+        return context
+
+
+class TransactionListView(LoginRequiredMixin, TemplateView):
+    template_name = "transactions_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        store = _get_accessible_store(self.request, self.kwargs["store_id"])
+        context["store"] = store
+        context["transactions"] = Transaction.objects.filter(store=store)
+        return context
+
+
+class NeedsReviewListView(LoginRequiredMixin, TemplateView):
+    template_name = "needs_review_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        store = _get_accessible_store(self.request, self.kwargs["store_id"])
+        context["store"] = store
+        context["review_transactions"] = Transaction.objects.filter(
+            store=store, needs_review=True, pending_approval=False
+        )
+        return context
+
+
+class PendingApprovalListView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
+    template_name = "pending_approval_list.html"
+    raise_exception = True
+
+    def test_func(self):
+        return self.request.user.is_staff
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        store = _get_accessible_store(self.request, self.kwargs["store_id"])
+        context["store"] = store
+        context["pending_approvals"] = Transaction.objects.filter(
+            store=store, pending_approval=True
+        )
+        return context
+
+
+class InventoryListView(LoginRequiredMixin, TemplateView):
+    template_name = "inventory_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        store = _get_accessible_store(self.request, self.kwargs["store_id"])
+        context["store"] = store
+        context["inventory_items"] = InventoryItem.objects.filter(store=store)
+        return context
+
+
+class TransactionDetailView(LoginRequiredMixin, DetailView):
+    template_name = "transaction_detail.html"
+    context_object_name = "transaction"
+
+    def get_object(self):
+        queryset = Transaction.objects.prefetch_related("line_items")
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(store__owner=self.request.user)
+        return get_object_or_404(queryset, pk=self.kwargs["pk"])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["store"] = self.object.store
+        return context
+
+    def post(self, request, *args, **kwargs):
+        transaction = self.object = get_object_or_404(
+            Transaction.objects.prefetch_related("line_items"),
+            pk=self.kwargs["pk"],
+            store__owner=self.request.user,
+        )
+
+        if not transaction.needs_review or transaction.pending_approval:
+            return redirect("transaction-detail", pk=transaction.pk)
+
+        line_items = list(transaction.line_items.all())
+        try:
+            for item in line_items:
+                name = request.POST[f"name_{item.pk}"].strip()
+                if not name:
+                    raise ValueError("Item name cannot be blank.")
+                item.name = name
+                item.quantity = Decimal(request.POST[f"quantity_{item.pk}"])
+                item.unit_price = Decimal(request.POST[f"unit_price_{item.pk}"])
+                item.line_total = Decimal(request.POST[f"line_total_{item.pk}"])
+        except (KeyError, InvalidOperation, ValueError):
+            context = self.get_context_data(object=transaction)
+            context["error"] = "Enter an item name and valid numbers for quantity, unit price, and line total."
+            return self.render_to_response(context)
+
+        LineItem.objects.bulk_update(line_items, ["name", "quantity", "unit_price", "line_total"])
+
+        line_items_sum = sum(item.line_total for item in line_items)
+        reconciled = (
+            transaction.total_amount is not None
+            and abs(transaction.total_amount - line_items_sum) <= Decimal("0.01")
+        )
+        transaction.pending_approval = reconciled
+        transaction.save(update_fields=["pending_approval"])
+
+        return redirect("transaction-detail", pk=transaction.pk)
+
+
+class TransactionApproveView(LoginRequiredMixin, UserPassesTestMixin, View):
+    raise_exception = True
+
+    def test_func(self):
+        return self.request.user.is_staff
+
+    def post(self, request, pk):
+        transaction = get_object_or_404(Transaction, pk=pk, pending_approval=True)
+        transaction.needs_review = False
+        transaction.pending_approval = False
+        transaction.save(update_fields=["needs_review", "pending_approval"])
+        return redirect("transaction-detail", pk=pk)
+
+
+class TransactionRejectView(LoginRequiredMixin, UserPassesTestMixin, View):
+    raise_exception = True
+
+    def test_func(self):
+        return self.request.user.is_staff
+
+    def post(self, request, pk):
+        transaction = get_object_or_404(Transaction, pk=pk, pending_approval=True)
+        transaction.pending_approval = False
+        transaction.save(update_fields=["pending_approval"])
+        return redirect("transaction-detail", pk=pk)

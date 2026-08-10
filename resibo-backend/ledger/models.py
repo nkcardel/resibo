@@ -24,6 +24,14 @@ class TransactionType(models.TextChoices):
     RESTOCK = "restock", "Restock"
 
 
+class PaymentMethod(models.TextChoices):
+    CASH = "cash", "Cash"
+    CARD = "card", "Debit/Credit Card"
+    EWALLET = "ewallet", "E-Wallet"
+    QR_PH = "qr_ph", "QR Ph"
+    BANK_TRANSFER = "bank_transfer", "Bank Transfer"
+
+
 class Transaction(models.Model):
     store = models.ForeignKey(
         Store,
@@ -34,6 +42,11 @@ class Transaction(models.Model):
         max_length=20,
         choices=TransactionType.choices,
         default=TransactionType.SALE,
+    )
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
     )
     total_amount = models.DecimalField(
         max_digits=12,
@@ -53,6 +66,10 @@ class Transaction(models.Model):
     needs_review = models.BooleanField(
         default=False,
         help_text="Line item amounts didn't reconcile with the receipt total — verify against the photo.",
+    )
+    pending_approval = models.BooleanField(
+        default=False,
+        help_text="Line items were corrected and are awaiting admin approval.",
     )
 
     class Meta:

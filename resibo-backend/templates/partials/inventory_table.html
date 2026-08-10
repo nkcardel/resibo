@@ -1,0 +1,27 @@
+{% if inventory_items %}
+  <div class="bg-white rounded-lg border border-gray-200 overflow-x-auto">
+    <table class="w-full text-sm text-left">
+      <thead class="bg-gray-50 text-gray-500">
+        <tr>
+          <th class="px-4 py-2">Item</th>
+          <th class="px-4 py-2">On hand</th>
+          <th class="px-4 py-2">Low-stock threshold</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for item in inventory_items %}
+        <tr class="{% if item.is_low_stock %}bg-red-50{% endif %}">
+          <td class="px-4 py-2">{{ item.name }}</td>
+          <td class="px-4 py-2 {% if item.is_low_stock %}text-red-700 font-medium{% endif %}">
+            {{ item.quantity_on_hand }}
+            {% if item.is_low_stock %}<span class="text-xs ml-1">(low)</span>{% endif %}
+          </td>
+          <td class="px-4 py-2 text-gray-500">{{ item.low_stock_threshold }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="text-sm text-gray-500">No inventory recorded yet.</p>
+{% endif %}

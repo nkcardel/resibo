@@ -12,10 +12,11 @@ EXTRACTION_PROMPT = """You extract structured bookkeeping data from receipt phot
 
 Return JSON only, matching this schema:
 - transaction_type: "sale", "expense", or "restock"
+- payment_method: "cash", "card", "ewallet", "qr_ph", or "bank_transfer"
 - line_items: array of { name, quantity, unit_price }
 - total_amount: number in PHP if visible, else null
 - recorded_at: ISO 8601 datetime if visible on receipt, else null
-- notes: optional string for payment method or unclear items
+- notes: optional string for unclear items or other context
 
 Rules:
 - Prices are in Philippine pesos (PHP).
@@ -23,6 +24,7 @@ Rules:
 - If quantity is unclear, default quantity to 1.
 - Prefer "sale" for customer purchases and "expense" for supplier/restock receipts unless clearly a restock delivery.
 - Do not invent line items that are not on the receipt.
+- For payment_method: "card" for debit/credit card slips, "ewallet" for GCash/Maya/other e-wallet references, "qr_ph" if "QR Ph" or a QR code payment is mentioned, "bank_transfer" for bank references, otherwise default to "cash".
 - Before responding, verify that each line item's quantity × unit_price sums to total_amount. If it doesn't, re-read the unclear handwritten quantities/prices rather than the printed total, and correct them.
 """
 
