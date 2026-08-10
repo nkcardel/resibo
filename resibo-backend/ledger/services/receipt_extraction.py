@@ -23,6 +23,7 @@ Rules:
 - If quantity is unclear, default quantity to 1.
 - Prefer "sale" for customer purchases and "expense" for supplier/restock receipts unless clearly a restock delivery.
 - Do not invent line items that are not on the receipt.
+- Before responding, verify that each line item's quantity × unit_price sums to total_amount. If it doesn't, re-read the unclear handwritten quantities/prices rather than the printed total, and correct them.
 """
 
 
