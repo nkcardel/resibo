@@ -1,0 +1,46 @@
+from rest_framework import serializers
+
+from ledger.models import InventoryItem, LineItem, Transaction
+
+
+class LineItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LineItem
+        fields = ["id", "name", "quantity", "unit_price", "line_total"]
+
+
+class TransactionSerializer(serializers.ModelSerializer):
+    line_items = LineItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Transaction
+        fields = [
+            "id",
+            "transaction_type",
+            "total_amount",
+            "notes",
+            "receipt_image",
+            "recorded_at",
+            "created_at",
+            "line_items",
+        ]
+
+
+class InventoryItemSerializer(serializers.ModelSerializer):
+    is_low_stock = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = InventoryItem
+        fields = [
+            "id",
+            "name",
+            "quantity_on_hand",
+            "low_stock_threshold",
+            "is_low_stock",
+            "updated_at",
+        ]
+
+
+class ReceiptUploadSerializer(serializers.Serializer):
+    image = serializers.ImageField()
+    store_name = serializers.CharField(required=False, allow_blank=True, max_length=200)

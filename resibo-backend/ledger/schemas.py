@@ -1,0 +1,36 @@
+from datetime import datetime
+from decimal import Decimal
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+
+class TransactionType(str, Enum):
+    SALE = "sale"
+    EXPENSE = "expense"
+    RESTOCK = "restock"
+
+
+class ExtractedLineItem(BaseModel):
+    name: str = Field(description="Product or expense name as shown on the receipt")
+    quantity: Decimal = Field(default=Decimal("1"), gt=0)
+    unit_price: Decimal = Field(ge=0)
+
+
+class ReceiptExtraction(BaseModel):
+    """Structured output contract for receipt photo extraction."""
+
+    transaction_type: TransactionType = TransactionType.SALE
+    line_items: list[ExtractedLineItem] = Field(min_length=1)
+    total_amount: Decimal | None = Field(
+        default=None,
+        description="Receipt total in PHP if visible",
+    )
+    recorded_at: datetime | None = Field(
+        default=None,
+        description="Transaction date/time from the receipt if visible",
+    )
+    notes: str | None = Field(
+        default=None,
+        description="Extra context such as payment method or handwritten notes",
+    )
