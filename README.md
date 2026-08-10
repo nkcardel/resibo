@@ -51,7 +51,7 @@ python manage.py drf_create_token <username>
 
 - Django + Django REST Framework
 - Pydantic schema for structured extraction
-- OpenAI (vision) for receipt parsing
+- OpenAI API (vision) for receipt parsing
 - SQLite locally; PostgreSQL for production deployment
 
 ## Repo layout
