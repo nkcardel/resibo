@@ -18,6 +18,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "id",
             "transaction_type",
             "payment_method",
+            "invoice_number",
             "total_amount",
             "notes",
             "receipt_image",

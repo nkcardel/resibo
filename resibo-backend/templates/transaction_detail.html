@@ -3,11 +3,35 @@
 {% block title %}Transaction — Resibo{% endblock %}
 
 {% block content %}
+<script>
+  // Runs the form's POST via fetch instead of a normal navigation, so a chain of
+  // actions on this page (save/approve/reject/delete) doesn't stack up duplicate
+  // browser-history entries that all point at this same URL.
+  function submitFormReplacingHistory(form) {
+    fetch(form.action || window.location.href, {
+      method: "POST",
+      credentials: "same-origin",
+      body: new FormData(form),
+    }).then(function (response) {
+      if (response.redirected) {
+        window.location.replace(response.url);
+        return;
+      }
+      return response.text().then(function (html) {
+        document.open();
+        document.write(html);
+        document.close();
+      });
+    }).catch(function () {
+      form.submit();
+    });
+  }
+</script>
 <a href="{% url 'store-dashboard' transaction.store.pk %}" onclick="if (window.history.length > 1) { history.back(); return false; }" class="text-sm text-gray-500 hover:text-gray-900">&larr; Back</a>
 
 <div class="flex items-center justify-between mt-4 mb-6">
   <h1 class="text-2xl font-semibold">
-    {{ transaction.get_transaction_type_display }} — {{ transaction.recorded_at|date:"M j, Y" }}
+    Invoice No. {{ transaction.invoice_number|default:"N/A" }} — <span id="header-date">{{ transaction.recorded_at|date:"M j, Y" }}</span>
     <span class="text-base font-normal text-gray-500">via {{ transaction.get_payment_method_display }}</span>
   </h1>
   {% if not transaction.needs_review %}
@@ -25,8 +49,13 @@
       {% if error %}
         <p class="text-sm text-red-600 mb-2">{{ error }}</p>
       {% endif %}
-      <form method="post" class="bg-white rounded-lg border border-amber-200 overflow-x-auto mb-6">
+      <form id="correction-form" method="post" class="bg-white rounded-lg border border-amber-200 overflow-x-auto mb-6">
         {% csrf_token %}
+        <div class="px-4 py-3 border-b border-amber-100 flex items-center gap-2">
+          <label for="recorded_at" class="text-sm font-medium text-gray-700">Transaction date</label>
+          <input type="date" id="recorded_at" name="recorded_at" value="{{ transaction.recorded_at|date:'Y-m-d' }}"
+                 class="border border-gray-300 rounded px-2 py-1 text-sm">
+        </div>
         <table class="w-full text-sm text-left">
           <thead class="bg-amber-50 text-amber-800">
             <tr>
@@ -38,7 +67,7 @@
           </thead>
           <tbody class="divide-y divide-gray-100">
             {% for item in transaction.line_items.all %}
-            <tr>
+            <tr data-item-pk="{{ item.pk }}">
               <td class="px-4 py-2">
                 <input type="text" name="name_{{ item.pk }}" value="{{ item.name }}"
                        class="w-full border border-gray-300 rounded px-2 py-1">
@@ -51,17 +80,14 @@
                 <input type="number" step="0.01" min="0" name="unit_price_{{ item.pk }}" value="{{ item.unit_price }}"
                        class="w-24 border border-gray-300 rounded px-2 py-1">
               </td>
-              <td class="px-4 py-2">
-                <input type="number" step="0.01" min="0" name="line_total_{{ item.pk }}" value="{{ item.line_total }}"
-                       class="w-24 border border-gray-300 rounded px-2 py-1">
-              </td>
+              <td class="px-4 py-2 text-gray-500" id="line-total-{{ item.pk }}">₱{{ item.line_total }}</td>
             </tr>
             {% endfor %}
           </tbody>
           <tfoot>
             <tr class="border-t border-gray-200 font-medium">
-              <td class="px-4 py-2" colspan="3">Receipt total (reference)</td>
-              <td class="px-4 py-2">₱{{ transaction.total_amount }}</td>
+              <td class="px-4 py-2" colspan="3">Total</td>
+              <td class="px-4 py-2" id="correction-total">₱{{ transaction.total_amount }}</td>
             </tr>
           </tfoot>
         </table>
@@ -69,6 +95,57 @@
           <button type="submit" class="bg-gray-900 text-white text-sm px-4 py-2 rounded">Save corrections</button>
         </div>
       </form>
+      <script>
+        (function () {
+          var form = document.getElementById("correction-form");
+          if (!form) return;
+
+          function recalculate() {
+            var sum = 0;
+            form.querySelectorAll("tbody tr[data-item-pk]").forEach(function (row) {
+              var pk = row.dataset.itemPk;
+              var qty = parseFloat(form.querySelector('[name="quantity_' + pk + '"]').value) || 0;
+              var price = parseFloat(form.querySelector('[name="unit_price_' + pk + '"]').value) || 0;
+              var lineTotal = qty * price;
+              document.getElementById("line-total-" + pk).textContent = "₱" + lineTotal.toFixed(2);
+              sum += lineTotal;
+            });
+            document.getElementById("correction-total").textContent = "₱" + sum.toFixed(2);
+          }
+
+          form.querySelectorAll('input[name^="quantity_"], input[name^="unit_price_"]').forEach(function (input) {
+            input.addEventListener("input", recalculate);
+          });
+
+          var monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+          var dateInput = document.getElementById("recorded_at");
+          var headerDate = document.getElementById("header-date");
+          if (dateInput && headerDate) {
+            dateInput.addEventListener("input", function () {
+              var parts = dateInput.value.split("-");
+              var year = parts[0], month = parseInt(parts[1], 10), day = parseInt(parts[2], 10);
+              if (parts.length === 3 && month && day) {
+                headerDate.textContent = monthNames[month - 1] + " " + day + ", " + year;
+              }
+            });
+          }
+
+          form.addEventListener("submit", function (event) {
+            event.preventDefault();
+            submitFormReplacingHistory(form);
+          });
+
+          recalculate();
+        })();
+      </script>
+
+      <div class="flex justify-start mb-6">
+        <form id="delete-transaction-form" method="post" action="{% url 'transaction-delete' transaction.pk %}">
+          {% csrf_token %}
+          <button type="button" class="text-sm text-red-600 hover:text-red-800"
+                  onclick="document.getElementById('delete-confirm-modal').showModal()">Delete transaction</button>
+        </form>
+      </div>
     {% else %}
       <div class="bg-white rounded-lg border border-gray-200 overflow-x-auto mb-6">
         <table class="w-full text-sm text-left">
@@ -101,36 +178,59 @@
 
       {% if transaction.pending_approval %}
         {% if user.is_staff %}
-          <div class="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 mb-6 flex items-center justify-between">
+          <div class="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 mb-6 flex items-center justify-between mb-6">
             <p class="text-sm text-blue-800">Vendor submitted corrections — awaiting your approval.</p>
             <div class="flex gap-2">
-              <form method="post" action="{% url 'transaction-reject' transaction.pk %}">
+              <form method="post" action="{% url 'transaction-reject' transaction.pk %}"
+                    onsubmit="event.preventDefault(); submitFormReplacingHistory(this);">
                 {% csrf_token %}
                 <button type="submit" class="text-sm px-3 py-1.5 rounded border border-gray-300 bg-white text-gray-700">Reject</button>
               </form>
-              <form method="post" action="{% url 'transaction-approve' transaction.pk %}">
+              <form method="post" action="{% url 'transaction-approve' transaction.pk %}"
+                    onsubmit="event.preventDefault(); submitFormReplacingHistory(this);">
                 {% csrf_token %}
                 <button type="submit" class="text-sm px-3 py-1.5 rounded bg-gray-900 text-white">Approve</button>
               </form>
             </div>
           </div>
         {% else %}
-          <p class="text-sm text-blue-700 mb-6">Corrections submitted — waiting for admin approval.</p>
+          <p class="text-sm text-blue-700">Corrections submitted — waiting for admin approval.</p>
         {% endif %}
       {% endif %}
-    {% endif %}
 
-    {% if transaction.notes %}
-      <p class="text-sm text-gray-500"><span class="font-medium text-gray-700">Notes:</span> {{ transaction.notes }}</p>
+      <div class="flex justify-start">
+        <form id="delete-transaction-form" method="post" action="{% url 'transaction-delete' transaction.pk %}">
+          {% csrf_token %}
+          <button type="button" class="text-sm text-red-600 hover:text-red-800"
+                  onclick="document.getElementById('delete-confirm-modal').showModal()">Delete transaction</button>
+        </form>
+      </div>
     {% endif %}
   </div>
 
   <div>
     {% if transaction.receipt_image %}
-      <img src="{{ transaction.receipt_image.url }}" alt="Receipt photo" class="rounded-lg border border-gray-200 w-full">
+      <img src="{{ transaction.receipt_image.url }}" alt="Receipt photo" class="rounded-lg border border-gray-200 w-full mb-3">
     {% else %}
       <p class="text-sm text-gray-500">No receipt photo attached.</p>
     {% endif %}
+
+    {% if transaction.notes %}
+      <p class="text-sm text-gray-500"><span class="font-medium text-gray-700">Notes:<br></span> {{ transaction.notes }}</p>
+    {% endif %}
   </div>
 </div>
+
+<dialog id="delete-confirm-modal" class="rounded-lg p-0 w-full max-w-sm backdrop:bg-black/40">
+  <div class="p-6">
+    <h2 class="text-lg font-semibold text-gray-900">Delete transaction?</h2>
+    <p class="text-sm text-gray-500 mt-2">This cannot be undone.</p>
+    <div class="mt-6 flex justify-end gap-2">
+      <button type="button" class="text-sm px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
+              onclick="document.getElementById('delete-confirm-modal').close()">Cancel</button>
+      <button type="button" class="text-sm px-3 py-1.5 rounded bg-red-600 text-white hover:bg-red-700"
+              onclick="submitFormReplacingHistory(document.getElementById('delete-transaction-form'))">Delete</button>
+    </div>
+  </div>
+</dialog>
 {% endblock %}

@@ -17,15 +17,25 @@ class StoreAdmin(admin.ModelAdmin):
 class TransactionAdmin(admin.ModelAdmin):
     list_display = [
         "store",
+        "invoice_number",
         "transaction_type",
         "payment_method",
         "total_amount",
         "needs_review",
         "pending_approval",
+        "deleted_at",
         "recorded_at",
         "created_at",
     ]
-    list_filter = ["transaction_type", "payment_method", "needs_review", "pending_approval", "store"]
+    list_filter = [
+        "transaction_type",
+        "payment_method",
+        "needs_review",
+        "pending_approval",
+        ("deleted_at", admin.EmptyFieldListFilter),
+        "store",
+    ]
+    search_fields = ["invoice_number"]
     inlines = [LineItemInline]
 
 

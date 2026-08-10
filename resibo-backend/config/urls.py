@@ -7,9 +7,11 @@ from ledger.views import (
     InventoryListView,
     NeedsReviewListView,
     PendingApprovalListView,
+    ReceiptUploadPageView,
     StoreDashboardView,
     StoreListView,
     TransactionApproveView,
+    TransactionDeleteView,
     TransactionDetailView,
     TransactionListView,
     TransactionRejectView,
@@ -21,6 +23,7 @@ urlpatterns = [
     path("accounts/", include("django.contrib.auth.urls")),
     path("", StoreListView.as_view(), name="dashboard"),
     path("stores/<int:store_id>/", StoreDashboardView.as_view(), name="store-dashboard"),
+    path("stores/<int:store_id>/upload/", ReceiptUploadPageView.as_view(), name="receipt-upload"),
     path("stores/<int:store_id>/transactions/", TransactionListView.as_view(), name="transaction-list"),
     path(
         "stores/<int:store_id>/transactions/needs-review/",
@@ -34,6 +37,7 @@ urlpatterns = [
         name="pending-approval-list",
     ),
     path("transactions/<int:pk>/", TransactionDetailView.as_view(), name="transaction-detail"),
+    path("transactions/<int:pk>/delete/", TransactionDeleteView.as_view(), name="transaction-delete"),
     path("transactions/<int:pk>/approve/", TransactionApproveView.as_view(), name="transaction-approve"),
     path("transactions/<int:pk>/reject/", TransactionRejectView.as_view(), name="transaction-reject"),
 ]

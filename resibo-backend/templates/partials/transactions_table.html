@@ -6,7 +6,7 @@
           {% if show_store_column %}<th class="px-4 py-2">Store</th>{% endif %}
           <th class="px-4 py-2">Transaction Date</th>
           <th class="px-4 py-2">Date Uploaded</th>
-          <th class="px-4 py-2">Type</th>
+          <th class="px-4 py-2">Invoice No.</th>
           <th class="px-4 py-2">Payment</th>
           <th class="px-4 py-2">Total</th>
           {% if column_mode == "status" %}
@@ -26,7 +26,7 @@
             <a href="{% url 'transaction-detail' transaction.pk %}">{{ transaction.recorded_at|date:"M j, Y" }}</a>
           </td>
           <td class="px-4 py-2 text-gray-500">{{ transaction.created_at|date:"M j, Y" }}</td>
-          <td class="px-4 py-2">{{ transaction.get_transaction_type_display }}</td>
+          <td class="px-4 py-2 text-gray-500">{{ transaction.invoice_number|default:"—" }}</td>
           <td class="px-4 py-2 text-gray-500">{{ transaction.get_payment_method_display }}</td>
           <td class="px-4 py-2">₱{{ transaction.total_amount }}</td>
           {% if column_mode == "status" %}

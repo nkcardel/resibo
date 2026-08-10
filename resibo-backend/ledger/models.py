@@ -54,6 +54,12 @@ class Transaction(models.Model):
         null=True,
         blank=True,
     )
+    invoice_number = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Invoice / sales invoice number printed on the receipt, if any.",
+    )
     notes = models.TextField(blank=True)
     receipt_image = models.ImageField(
         upload_to="receipts/%Y/%m/",
@@ -64,16 +70,22 @@ class Transaction(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     extraction_raw = models.JSONField(null=True, blank=True)
     needs_review = models.BooleanField(
-        default=False,
-        help_text="Line item amounts didn't reconcile with the receipt total — verify against the photo.",
+        default=True,
+        help_text="Every new receipt upload starts here until a vendor reviews (and corrects, if needed) its line items.",
     )
     pending_approval = models.BooleanField(
         default=False,
         help_text="Line items were corrected and are awaiting admin approval.",
     )
+    deleted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Timestamp the transaction was deleted. Null means it's not deleted. Kept in the database for records but hidden from the dashboard.",
+    )
 
     class Meta:
-        ordering = ["-recorded_at", "-created_at"]
+        ordering = ["-created_at"]
 
     def __str__(self) -> str:
         return f"{self.get_transaction_type_display()} — {self.store.name}"

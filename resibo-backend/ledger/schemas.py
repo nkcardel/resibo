@@ -33,6 +33,10 @@ class ReceiptExtraction(BaseModel):
         default=PaymentMethod.CASH,
         description="How the transaction was paid for",
     )
+    invoice_number: str | None = Field(
+        default=None,
+        description="Invoice or sales invoice number printed on the receipt, if any",
+    )
     line_items: list[ExtractedLineItem] = Field(min_length=1)
     total_amount: Decimal | None = Field(
         default=None,

@@ -93,9 +93,9 @@ class StoreNavigationE2ETests(BrowserTestCase):
         self.login("vendor", "testpass123")
         self.goto(f"/stores/{store.pk}/transactions/")
 
-        # Click on the transaction-type cell text, which has no <a> of its own —
+        # Click on the payment-method cell text, which has no <a> of its own —
         # only the base.html row-click JS listener can make this navigate.
-        self.page.click(f"text={transaction.get_transaction_type_display()}")
+        self.page.click(f"text={transaction.get_payment_method_display()}")
         self.page.wait_for_load_state("domcontentloaded")
 
         assert self.page.url.rstrip("/").endswith(f"/transactions/{transaction.pk}")
@@ -120,7 +120,7 @@ class BackButtonHistoryE2ETests(BrowserTestCase):
         # Build a real 3-page navigation chain: dashboard -> transactions list -> detail.
         self.goto(f"/stores/{self.store.pk}/")
         self.goto(f"/stores/{self.store.pk}/transactions/")
-        self.page.click(f"text={self.transaction.get_transaction_type_display()}")
+        self.page.click(f"text={self.transaction.get_payment_method_display()}")
         self.page.wait_for_load_state("domcontentloaded")
         assert self.page.url.rstrip("/").endswith(f"/transactions/{self.transaction.pk}")
 
@@ -131,6 +131,22 @@ class BackButtonHistoryE2ETests(BrowserTestCase):
         assert self.page.url.rstrip("/").endswith(f"/stores/{self.store.pk}/transactions"), self.page.url
 
         # Second "Back" continues up the same chain to the dashboard.
+        self.page.click("text=Back")
+        self.page.wait_for_load_state("domcontentloaded")
+        assert self.page.url.rstrip("/").endswith(f"/stores/{self.store.pk}"), self.page.url
+
+    def test_single_back_click_leaves_the_page_after_saving_a_correction(self):
+        # A plain form POST-redirect-GET back to the same URL used to push a second,
+        # identical-looking history entry — requiring two "Back" clicks to actually leave.
+        self.login("vendor", "testpass123")
+        self.goto(f"/stores/{self.store.pk}/")
+        self.goto(f"/transactions/{self.transaction.pk}/")
+        self.page.wait_for_selector("text=Needs review")
+
+        self.page.fill(f'input[name="quantity_{self.transaction.line_items.get().pk}"]', "3")
+        self.page.click('button:has-text("Save corrections")')
+        self.page.wait_for_selector("text=Pending approval")
+
         self.page.click("text=Back")
         self.page.wait_for_load_state("domcontentloaded")
         assert self.page.url.rstrip("/").endswith(f"/stores/{self.store.pk}"), self.page.url
@@ -156,13 +172,18 @@ class ReviewAndApprovalE2ETests(BrowserTestCase):
 
         self.page.fill(f'input[name="quantity_{self.line_item.pk}"]', "2.5")
         self.page.fill(f'input[name="unit_price_{self.line_item.pk}"]', "40.00")
-        self.page.fill(f'input[name="line_total_{self.line_item.pk}"]', "100.00")
+        self.page.wait_for_selector(f"#line-total-{self.line_item.pk}:has-text('100.00')")
+
+        self.page.fill('input[name="recorded_at"]', "2026-01-15")
+        self.page.wait_for_selector("#header-date:has-text('Jan 15, 2026')")
+
         self.page.click('button:has-text("Save corrections")')
         self.page.wait_for_load_state("domcontentloaded")
 
         self.page.wait_for_selector("text=Pending approval")
         self.transaction.refresh_from_db()
         assert self.transaction.pending_approval is True
+        assert self.transaction.recorded_at.date().isoformat() == "2026-01-15"
 
         self.page.click('button[type="submit"]:has-text("Log out")')
         self.page.wait_for_load_state("domcontentloaded")
