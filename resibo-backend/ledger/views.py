@@ -1,9 +1,11 @@
 from rest_framework import status
+from rest_framework.generics import ListAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ledger.models import Transaction
 from ledger.schemas import ReceiptExtraction
 from ledger.serializers import ReceiptUploadSerializer, TransactionSerializer
 from ledger.services.ledger import get_or_create_default_store, save_receipt_extraction
@@ -58,4 +60,17 @@ class ReceiptUploadView(APIView):
                 "transaction": TransactionSerializer(ledger_transaction).data,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class TransactionsNeedingReviewView(ListAPIView):
+    """List transactions flagged because line items didn't reconcile with the receipt total."""
+
+    serializer_class = TransactionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Transaction.objects.filter(
+            store__owner=self.request.user,
+            needs_review=True,
         )
