@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Resibo{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <nav class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-1">
+      <a href="{% url 'dashboard' %}" class="font-semibold text-lg">Resibo</a>
+      {% if store %}
+        <span class="font-semibold text-lg text-gray-400">|</span>
+        <a href="{% url 'store-dashboard' store.pk %}" class="font-semibold text-lg">{{ store.name }}</a>
+      {% endif %}
+    </div>
+    {% if user.is_authenticated %}
+      <div class="flex items-center gap-4">
+        <a href="{% url 'dashboard' %}" class="text-sm text-gray-500 hover:text-gray-900">All Stores</a>
+        <form method="post" action="{% url 'logout' %}" class="flex items-center gap-3">
+          {% csrf_token %}
+          <span class="text-sm text-gray-500">{{ user.username }}</span>
+          <button type="submit" class="text-sm text-gray-500 hover:text-gray-900">Log out</button>
+        </form>
+      </div>
+    {% endif %}
+  </nav>
+  <main class="max-w-5xl mx-auto px-6 py-8">
+    {% block content %}{% endblock %}
+  </main>
+  <script>
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("a")) return;
+      var row = event.target.closest("tr[data-href]");
+      if (row) window.location.href = row.dataset.href;
+    });
+  </script>
+</body>
+</html>

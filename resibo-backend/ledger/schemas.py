@@ -11,6 +11,14 @@ class TransactionType(str, Enum):
     RESTOCK = "restock"
 
 
+class PaymentMethod(str, Enum):
+    CASH = "cash"
+    CARD = "card"
+    EWALLET = "ewallet"
+    QR_PH = "qr_ph"
+    BANK_TRANSFER = "bank_transfer"
+
+
 class ExtractedLineItem(BaseModel):
     name: str = Field(description="Product or expense name as shown on the receipt")
     quantity: Decimal = Field(default=Decimal("1"), gt=0)
@@ -21,6 +29,10 @@ class ReceiptExtraction(BaseModel):
     """Structured output contract for receipt photo extraction."""
 
     transaction_type: TransactionType = TransactionType.SALE
+    payment_method: PaymentMethod = Field(
+        default=PaymentMethod.CASH,
+        description="How the transaction was paid for",
+    )
     line_items: list[ExtractedLineItem] = Field(min_length=1)
     total_amount: Decimal | None = Field(
         default=None,
@@ -32,5 +44,5 @@ class ReceiptExtraction(BaseModel):
     )
     notes: str | None = Field(
         default=None,
-        description="Extra context such as payment method or handwritten notes",
+        description="Extra context or handwritten notes",
     )

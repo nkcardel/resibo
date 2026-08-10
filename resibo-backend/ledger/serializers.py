@@ -17,6 +17,7 @@ class TransactionSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "transaction_type",
+            "payment_method",
             "total_amount",
             "notes",
             "receipt_image",
@@ -44,4 +45,5 @@ class InventoryItemSerializer(serializers.ModelSerializer):
 
 class ReceiptUploadSerializer(serializers.Serializer):
     image = serializers.ImageField()
+    store_id = serializers.IntegerField(required=False)
     store_name = serializers.CharField(required=False, allow_blank=True, max_length=200)

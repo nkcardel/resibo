@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — Resibo{% endblock %}
+
+{% block content %}
+
+{% if user.is_staff %}
+<section class="mb-10">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-lg font-medium">
+      Pending your approval
+      <span class="text-sm font-normal text-gray-500">({{ pending_approvals|length }})</span>
+    </h2>
+    {% if pending_approvals|length > 5 %}
+      <a href="{% url 'pending-approval-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+    {% endif %}
+  </div>
+  {% include "partials/transactions_table.html" with transactions=pending_approvals|slice:":5" column_mode="none" border_class="border-blue-200" thead_class="bg-blue-50 text-blue-800" hover_class="hover:bg-blue-50" empty_message="Nothing awaiting approval." %}
+</section>
+{% endif %}
+
+<section class="mb-10">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-lg font-medium">
+      Needs review
+      <span class="text-sm font-normal text-gray-500">({{ review_transactions|length }})</span>
+    </h2>
+    {% if review_transactions|length > 5 %}
+      <a href="{% url 'needs-review-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+    {% endif %}
+  </div>
+  {% include "partials/transactions_table.html" with transactions=review_transactions|slice:":5" column_mode="none" border_class="border-amber-200" thead_class="bg-amber-50 text-amber-800" hover_class="hover:bg-amber-50" empty_message="Nothing flagged — all receipts reconciled." %}
+</section>
+
+<section class="mb-10">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-lg font-medium">Recent transactions</h2>
+    {% if transactions|length > 5 %}
+      <a href="{% url 'transaction-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+    {% endif %}
+  </div>
+  {% include "partials/transactions_table.html" with transactions=transactions|slice:":5" column_mode="status" empty_message="No transactions yet." %}
+</section>
+
+<section>
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-lg font-medium">Inventory</h2>
+    {% if inventory_items|length > 5 %}
+      <a href="{% url 'inventory-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+    {% endif %}
+  </div>
+  {% include "partials/inventory_table.html" with inventory_items=inventory_items|slice:":5" %}
+</section>
+{% endblock %}

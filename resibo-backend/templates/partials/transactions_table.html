@@ -1,0 +1,50 @@
+{% if transactions %}
+  <div class="bg-white rounded-lg border {{ border_class|default:"border-gray-200" }} overflow-x-auto">
+    <table class="w-full text-sm text-left">
+      <thead class="{{ thead_class|default:"bg-gray-50 text-gray-500" }}">
+        <tr>
+          {% if show_store_column %}<th class="px-4 py-2">Store</th>{% endif %}
+          <th class="px-4 py-2">Transaction Date</th>
+          <th class="px-4 py-2">Date Uploaded</th>
+          <th class="px-4 py-2">Type</th>
+          <th class="px-4 py-2">Payment</th>
+          <th class="px-4 py-2">Total</th>
+          {% if column_mode == "status" %}
+            <th class="px-4 py-2">Status</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for transaction in transactions %}
+        <tr class="cursor-pointer {{ hover_class|default:"hover:bg-gray-50" }}" data-href="{% url 'transaction-detail' transaction.pk %}">
+          {% if show_store_column %}
+            <td class="px-4 py-2">
+              <a href="{% url 'store-dashboard' transaction.store.pk %}">{{ transaction.store.name }}</a>
+            </td>
+          {% endif %}
+          <td class="px-4 py-2">
+            <a href="{% url 'transaction-detail' transaction.pk %}">{{ transaction.recorded_at|date:"M j, Y" }}</a>
+          </td>
+          <td class="px-4 py-2 text-gray-500">{{ transaction.created_at|date:"M j, Y" }}</td>
+          <td class="px-4 py-2">{{ transaction.get_transaction_type_display }}</td>
+          <td class="px-4 py-2 text-gray-500">{{ transaction.get_payment_method_display }}</td>
+          <td class="px-4 py-2">₱{{ transaction.total_amount }}</td>
+          {% if column_mode == "status" %}
+            <td class="px-4 py-2">
+              {% if not transaction.needs_review %}
+                <span class="text-green-700 bg-green-100 text-xs px-2 py-0.5 rounded-full">Verified</span>
+              {% elif transaction.pending_approval %}
+                <span class="text-blue-700 bg-blue-100 text-xs px-2 py-0.5 rounded-full">Pending approval</span>
+              {% else %}
+                <span class="text-amber-700 bg-amber-100 text-xs px-2 py-0.5 rounded-full">Needs review</span>
+              {% endif %}
+            </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="text-sm text-gray-500">{{ empty_message }}</p>
+{% endif %}

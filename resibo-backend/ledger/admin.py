@@ -18,12 +18,14 @@ class TransactionAdmin(admin.ModelAdmin):
     list_display = [
         "store",
         "transaction_type",
+        "payment_method",
         "total_amount",
         "needs_review",
+        "pending_approval",
         "recorded_at",
         "created_at",
     ]
-    list_filter = ["transaction_type", "needs_review", "store"]
+    list_filter = ["transaction_type", "payment_method", "needs_review", "pending_approval", "store"]
     inlines = [LineItemInline]
 
 
