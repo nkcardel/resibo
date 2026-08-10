@@ -54,12 +54,19 @@ def save_receipt_extraction(
     transaction_type = _map_transaction_type(extraction.transaction_type)
     recorded_at = extraction.recorded_at or timezone.now()
 
+    line_items_sum = sum(
+        _line_total(item.quantity, item.unit_price)
+        for item in extraction.line_items
+    )
+
     total_amount = extraction.total_amount
     if total_amount is None:
-        total_amount = sum(
-            _line_total(item.quantity, item.unit_price)
-            for item in extraction.line_items
-        )
+        total_amount = line_items_sum
+
+    needs_review = (
+        extraction.total_amount is not None
+        and abs(extraction.total_amount - line_items_sum) > Decimal("0.01")
+    )
 
     ledger_transaction = Transaction.objects.create(
         store=store,
@@ -69,6 +76,7 @@ def save_receipt_extraction(
         receipt_image=receipt_image,
         recorded_at=recorded_at,
         extraction_raw=extraction_raw,
+        needs_review=needs_review,
     )
 
     for item in extraction.line_items:

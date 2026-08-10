@@ -50,6 +50,10 @@ class Transaction(models.Model):
     recorded_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
     extraction_raw = models.JSONField(null=True, blank=True)
+    needs_review = models.BooleanField(
+        default=False,
+        help_text="Line item amounts didn't reconcile with the receipt total — verify against the photo.",
+    )
 
     class Meta:
         ordering = ["-recorded_at", "-created_at"]
