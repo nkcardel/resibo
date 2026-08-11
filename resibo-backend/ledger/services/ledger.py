@@ -32,6 +32,7 @@ def _apply_inventory_change(
     transaction_type: str,
     item_name: str,
     quantity: Decimal,
+    multiplier: Decimal = Decimal("1"),
 ) -> None:
     inventory_item, _ = InventoryItem.objects.get_or_create(
         store=store,
@@ -40,9 +41,9 @@ def _apply_inventory_change(
     )
 
     if transaction_type == TransactionType.SALE:
-        inventory_item.quantity_on_hand -= quantity
+        inventory_item.quantity_on_hand -= quantity * multiplier
     elif transaction_type == TransactionType.RESTOCK:
-        inventory_item.quantity_on_hand += quantity
+        inventory_item.quantity_on_hand += quantity * multiplier
 
     inventory_item.save(update_fields=["quantity_on_hand", "updated_at"])
 
@@ -67,21 +68,17 @@ def save_receipt_extraction(
     if total_amount is None:
         total_amount = line_items_sum
 
-    needs_review = (
-        extraction.total_amount is not None
-        and abs(extraction.total_amount - line_items_sum) > Decimal("0.01")
-    )
-
     ledger_transaction = Transaction.objects.create(
         store=store,
         transaction_type=transaction_type,
         payment_method=_map_payment_method(extraction.payment_method),
+        invoice_number=(extraction.invoice_number or "").strip(),
         total_amount=total_amount,
         notes=extraction.notes or "",
         receipt_image=receipt_image,
         recorded_at=recorded_at,
         extraction_raw=extraction_raw,
-        needs_review=needs_review,
+        needs_review=True,
     )
 
     for item in extraction.line_items:
@@ -102,3 +99,46 @@ def save_receipt_extraction(
             )
 
     return ledger_transaction
+
+
+@transaction.atomic
+def apply_line_item_corrections(
+    *,
+    ledger_transaction: Transaction,
+    corrections: dict[int, dict],
+    recorded_at,
+) -> None:
+    """Save vendor-corrected line items and move stock counted under a stale name/quantity to the corrected one."""
+    line_items = list(ledger_transaction.line_items.all())
+
+    for item in line_items:
+        correction = corrections[item.pk]
+        old_name = item.name
+        old_quantity = item.quantity
+
+        item.name = correction["name"]
+        item.quantity = correction["quantity"]
+        item.unit_price = correction["unit_price"]
+        item.line_total = _line_total(item.quantity, item.unit_price)
+
+        if ledger_transaction.transaction_type in {TransactionType.SALE, TransactionType.RESTOCK}:
+            _apply_inventory_change(
+                store=ledger_transaction.store,
+                transaction_type=ledger_transaction.transaction_type,
+                item_name=old_name,
+                quantity=old_quantity,
+                multiplier=Decimal("-1"),
+            )
+            _apply_inventory_change(
+                store=ledger_transaction.store,
+                transaction_type=ledger_transaction.transaction_type,
+                item_name=item.name,
+                quantity=item.quantity,
+            )
+
+    LineItem.objects.bulk_update(line_items, ["name", "quantity", "unit_price", "line_total"])
+
+    ledger_transaction.recorded_at = recorded_at
+    ledger_transaction.total_amount = sum(item.line_total for item in line_items)
+    ledger_transaction.pending_approval = True
+    ledger_transaction.save(update_fields=["recorded_at", "total_amount", "pending_approval"])

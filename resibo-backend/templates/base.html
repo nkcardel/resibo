@@ -20,12 +20,29 @@
         <a href="{% url 'dashboard' %}" class="text-sm text-gray-500 hover:text-gray-900">All Stores</a>
         <form method="post" action="{% url 'logout' %}" class="flex items-center gap-3">
           {% csrf_token %}
-          <span class="text-sm text-gray-500">{{ user.username }}</span>
+          <span class="text-sm text-gray-500">{{ user.username|capfirst }}</span>
           <button type="submit" class="text-sm text-gray-500 hover:text-gray-900">Log out</button>
         </form>
       </div>
     {% endif %}
   </nav>
+  {% if messages %}
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 w-80">
+      {% for message in messages %}
+        <div class="toast px-4 py-3 rounded-lg shadow-lg text-sm border-l-4 transition-opacity duration-500 {% if message.tags == 'error' %}bg-red-50 text-red-800 border-red-700{% elif message.tags == 'success' %}bg-green-50 text-green-800 border-green-700{% else %}bg-gray-100 text-gray-800 border-gray-700{% endif %}">
+          {{ message }}
+        </div>
+      {% endfor %}
+    </div>
+    <script>
+      document.querySelectorAll("#toast-container .toast").forEach(function (toast) {
+        setTimeout(function () {
+          toast.classList.add("opacity-0");
+          setTimeout(function () { toast.remove(); }, 500);
+        }, 4000);
+      });
+    </script>
+  {% endif %}
   <main class="max-w-5xl mx-auto px-6 py-8">
     {% block content %}{% endblock %}
   </main>

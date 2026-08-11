@@ -13,6 +13,7 @@ EXTRACTION_PROMPT = """You extract structured bookkeeping data from receipt phot
 Return JSON only, matching this schema:
 - transaction_type: "sale", "expense", or "restock"
 - payment_method: "cash", "card", "ewallet", "qr_ph", or "bank_transfer"
+- invoice_number: the invoice / sales invoice number printed on the receipt (e.g. next to "Invoice No.", "SI No.", "OR No."), else null
 - line_items: array of { name, quantity, unit_price }
 - total_amount: number in PHP if visible, else null
 - recorded_at: ISO 8601 datetime if visible on receipt, else null

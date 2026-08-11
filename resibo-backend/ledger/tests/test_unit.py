@@ -2,9 +2,10 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from ledger.models import Store
+from ledger.models import InventoryItem, Store, Transaction
 from ledger.schemas import ExtractedLineItem, ReceiptExtraction
 from ledger.schemas import TransactionType as ExtractedType
 from ledger.services.ledger import save_receipt_extraction
@@ -12,9 +13,10 @@ from ledger.services.ledger import save_receipt_extraction
 User = get_user_model()
 
 
-def _extraction(*, total_amount) -> ReceiptExtraction:
+def _extraction(*, total_amount, invoice_number=None) -> ReceiptExtraction:
     return ReceiptExtraction(
         transaction_type=ExtractedType.SALE,
+        invoice_number=invoice_number,
         line_items=[
             ExtractedLineItem(name="Coke 1.5L", quantity=Decimal("2"), unit_price=Decimal("40.00")),
         ],
@@ -22,38 +24,48 @@ def _extraction(*, total_amount) -> ReceiptExtraction:
     )
 
 
-class SaveReceiptExtractionReconciliationTests(TestCase):
+class SaveReceiptExtractionNeedsReviewTests(TestCase):
     def setUp(self):
         user = User.objects.create_user(username="vendor", password="testpass123")
         self.store = Store.objects.create(owner=user, name="Test Tindahan")
 
-    def test_flags_review_when_total_does_not_match_line_items(self):
-        transaction = save_receipt_extraction(
-            store=self.store,
-            extraction=_extraction(total_amount=Decimal("100.00")),
-            receipt_image=None,
-        )
+    def test_every_upload_needs_review_regardless_of_reconciliation(self):
+        for total_amount in (Decimal("100.00"), Decimal("80.00"), None):
+            with self.subTest(total_amount=total_amount):
+                transaction = save_receipt_extraction(
+                    store=self.store,
+                    extraction=_extraction(total_amount=total_amount),
+                    receipt_image=None,
+                )
 
-        self.assertTrue(transaction.needs_review)
+                self.assertTrue(transaction.needs_review)
 
-    def test_does_not_flag_review_when_total_matches_line_items(self):
-        transaction = save_receipt_extraction(
-            store=self.store,
-            extraction=_extraction(total_amount=Decimal("80.00")),
-            receipt_image=None,
-        )
-
-        self.assertFalse(transaction.needs_review)
-
-    def test_does_not_flag_review_when_receipt_has_no_total(self):
+    def test_falls_back_to_line_items_sum_when_receipt_has_no_total(self):
         transaction = save_receipt_extraction(
             store=self.store,
             extraction=_extraction(total_amount=None),
             receipt_image=None,
         )
 
-        self.assertFalse(transaction.needs_review)
         self.assertEqual(transaction.total_amount, Decimal("80.00"))
+
+    def test_saves_the_invoice_number_when_extracted(self):
+        transaction = save_receipt_extraction(
+            store=self.store,
+            extraction=_extraction(total_amount=Decimal("80.00"), invoice_number=" SI-00123 "),
+            receipt_image=None,
+        )
+
+        self.assertEqual(transaction.invoice_number, "SI-00123")
+
+    def test_invoice_number_defaults_to_blank_when_not_extracted(self):
+        transaction = save_receipt_extraction(
+            store=self.store,
+            extraction=_extraction(total_amount=Decimal("80.00")),
+            receipt_image=None,
+        )
+
+        self.assertEqual(transaction.invoice_number, "")
 
 
 class TransactionsNeedingReviewViewTests(TestCase):
@@ -69,11 +81,13 @@ class TransactionsNeedingReviewViewTests(TestCase):
             extraction=_extraction(total_amount=Decimal("100.00")),
             receipt_image=None,
         )
-        save_receipt_extraction(
+        verified = save_receipt_extraction(
             store=self.store,
             extraction=_extraction(total_amount=Decimal("80.00")),
             receipt_image=None,
         )
+        verified.needs_review = False
+        verified.save(update_fields=["needs_review"])
 
         response = self.client.get("/api/transactions/needs-review/")
 
@@ -101,21 +115,23 @@ class TransactionLineItemEditTests(TestCase):
         )
         self.line_item = self.transaction.line_items.get()
 
-    def _post_data(self, quantity, unit_price, line_total, name="Coke 1.5L"):
+    def _post_data(self, quantity, unit_price, name="Coke 1.5L", recorded_at=None):
+        if recorded_at is None:
+            recorded_at = self.transaction.recorded_at.date().isoformat()
         return {
             f"name_{self.line_item.pk}": name,
             f"quantity_{self.line_item.pk}": str(quantity),
             f"unit_price_{self.line_item.pk}": str(unit_price),
-            f"line_total_{self.line_item.pk}": str(line_total),
+            "recorded_at": recorded_at,
         }
 
-    def test_correcting_line_items_sends_it_to_pending_approval_when_it_now_reconciles(self):
+    def test_correcting_line_items_always_sends_it_to_pending_approval(self):
         self.assertTrue(self.transaction.needs_review)
         self.assertFalse(self.transaction.pending_approval)
 
         response = self.client.post(
             f"/transactions/{self.transaction.pk}/",
-            self._post_data(quantity="2.5", unit_price="40.00", line_total="100.00"),
+            self._post_data(quantity="2.5", unit_price="40.00"),
         )
 
         self.transaction.refresh_from_db()
@@ -124,12 +140,60 @@ class TransactionLineItemEditTests(TestCase):
         self.assertTrue(self.transaction.needs_review)
         self.assertTrue(self.transaction.pending_approval)
         self.assertEqual(self.line_item.quantity, Decimal("2.50"))
-        self.assertEqual(self.line_item.line_total, Decimal("100.00"))
+        self.assertEqual(self.line_item.line_total, Decimal("100.000"))
+
+    def test_correcting_line_items_updates_the_transaction_total(self):
+        response = self.client.post(
+            f"/transactions/{self.transaction.pk}/",
+            self._post_data(quantity="1", unit_price="950.00"),
+        )
+
+        self.transaction.refresh_from_db()
+        self.assertRedirects(response, f"/transactions/{self.transaction.pk}/")
+        self.assertTrue(self.transaction.pending_approval)
+        self.assertEqual(self.transaction.total_amount, Decimal("950.00"))
+
+    def test_renaming_a_line_item_moves_its_stock_to_the_new_inventory_name(self):
+        # The sale of 2 "Coke 1.5L" (from setUp) already deducted 2 units under that name.
+        original_item = InventoryItem.objects.get(store=self.store, name="Coke 1.5L")
+        self.assertEqual(original_item.quantity_on_hand, Decimal("-2"))
+
+        self.client.post(
+            f"/transactions/{self.transaction.pk}/",
+            self._post_data(quantity="2", unit_price="40.00", name="Coke 1.5L (corrected)"),
+        )
+
+        original_item.refresh_from_db()
+        corrected_item = InventoryItem.objects.get(store=self.store, name="Coke 1.5L (corrected)")
+        self.assertEqual(original_item.quantity_on_hand, Decimal("0"))
+        self.assertEqual(corrected_item.quantity_on_hand, Decimal("-2"))
+
+    def test_correcting_quantity_adjusts_the_existing_inventory_item(self):
+        original_item = InventoryItem.objects.get(store=self.store, name="Coke 1.5L")
+        self.assertEqual(original_item.quantity_on_hand, Decimal("-2"))
+
+        self.client.post(
+            f"/transactions/{self.transaction.pk}/",
+            self._post_data(quantity="5", unit_price="40.00"),
+        )
+
+        original_item.refresh_from_db()
+        self.assertEqual(original_item.quantity_on_hand, Decimal("-5"))
+
+    def test_line_total_is_always_computed_from_quantity_times_unit_price(self):
+        response = self.client.post(
+            f"/transactions/{self.transaction.pk}/",
+            self._post_data(quantity="3", unit_price="15.00"),
+        )
+
+        self.line_item.refresh_from_db()
+        self.assertRedirects(response, f"/transactions/{self.transaction.pk}/")
+        self.assertEqual(self.line_item.line_total, Decimal("45.00"))
 
     def test_correcting_line_item_name(self):
         response = self.client.post(
             f"/transactions/{self.transaction.pk}/",
-            self._post_data(quantity="2", unit_price="40.00", line_total="80.00", name="Coke 1.5L (corrected)"),
+            self._post_data(quantity="2", unit_price="40.00", name="Coke 1.5L (corrected)"),
         )
 
         self.line_item.refresh_from_db()
@@ -139,27 +203,17 @@ class TransactionLineItemEditTests(TestCase):
     def test_rejects_blank_item_name(self):
         response = self.client.post(
             f"/transactions/{self.transaction.pk}/",
-            self._post_data(quantity="2", unit_price="40.00", line_total="80.00", name="   "),
+            self._post_data(quantity="2", unit_price="40.00", name="   "),
         )
 
         self.assertEqual(response.status_code, 200)
         self.line_item.refresh_from_db()
         self.assertEqual(self.line_item.name, "Coke 1.5L")
 
-    def test_correcting_line_items_keeps_needs_review_when_still_mismatched(self):
-        response = self.client.post(
-            f"/transactions/{self.transaction.pk}/",
-            self._post_data(quantity="1", unit_price="50.00", line_total="50.00"),
-        )
-
-        self.transaction.refresh_from_db()
-        self.assertTrue(self.transaction.needs_review)
-        self.assertFalse(self.transaction.pending_approval)
-
     def test_rejects_invalid_input_without_crashing(self):
         response = self.client.post(
             f"/transactions/{self.transaction.pk}/",
-            self._post_data(quantity="not-a-number", unit_price="40.00", line_total="80.00"),
+            self._post_data(quantity="not-a-number", unit_price="40.00"),
         )
 
         self.assertEqual(response.status_code, 200)
@@ -169,13 +223,37 @@ class TransactionLineItemEditTests(TestCase):
         self.assertFalse(self.transaction.pending_approval)
         self.assertEqual(self.line_item.quantity, Decimal("2.00"))
 
+    def test_correcting_the_transaction_date(self):
+        original_time = self.transaction.recorded_at.timetz()
+
+        response = self.client.post(
+            f"/transactions/{self.transaction.pk}/",
+            self._post_data(quantity="2", unit_price="40.00", recorded_at="2026-01-15"),
+        )
+
+        self.transaction.refresh_from_db()
+        self.assertRedirects(response, f"/transactions/{self.transaction.pk}/")
+        self.assertEqual(self.transaction.recorded_at.date().isoformat(), "2026-01-15")
+        self.assertEqual(self.transaction.recorded_at.timetz(), original_time)
+
+    def test_rejects_invalid_date_without_crashing(self):
+        response = self.client.post(
+            f"/transactions/{self.transaction.pk}/",
+            self._post_data(quantity="2", unit_price="40.00", recorded_at="not-a-date"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.transaction.refresh_from_db()
+        self.assertTrue(self.transaction.needs_review)
+        self.assertFalse(self.transaction.pending_approval)
+
     def test_editing_is_blocked_once_pending_approval(self):
         self.transaction.pending_approval = True
         self.transaction.save(update_fields=["pending_approval"])
 
         response = self.client.post(
             f"/transactions/{self.transaction.pk}/",
-            self._post_data(quantity="999", unit_price="999", line_total="999"),
+            self._post_data(quantity="999", unit_price="999"),
         )
 
         self.line_item.refresh_from_db()
@@ -188,6 +266,8 @@ class TransactionLineItemEditTests(TestCase):
             extraction=_extraction(total_amount=Decimal("80.00")),
             receipt_image=None,
         )
+        reconciled.needs_review = False
+        reconciled.save(update_fields=["needs_review"])
         item = reconciled.line_items.get()
 
         response = self.client.post(
@@ -195,7 +275,6 @@ class TransactionLineItemEditTests(TestCase):
             {
                 f"quantity_{item.pk}": "999",
                 f"unit_price_{item.pk}": "999",
-                f"line_total_{item.pk}": "999",
             },
         )
 
@@ -218,7 +297,6 @@ class TransactionLineItemEditTests(TestCase):
             {
                 f"quantity_{other_item.pk}": "1",
                 f"unit_price_{other_item.pk}": "1",
-                f"line_total_{other_item.pk}": "1",
             },
         )
 
@@ -309,11 +387,107 @@ class TransactionApprovalTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
 
+class TransactionDeleteTests(TestCase):
+    def setUp(self):
+        self.vendor = User.objects.create_user(username="vendor", password="testpass123")
+        self.store = Store.objects.create(owner=self.vendor, name="Test Tindahan")
+        self.transaction = save_receipt_extraction(
+            store=self.store,
+            extraction=_extraction(total_amount=Decimal("80.00")),
+            receipt_image=None,
+        )
+
+    def test_owner_can_delete_their_transaction(self):
+        self.client.force_login(self.vendor)
+
+        response = self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        self.assertRedirects(response, f"/stores/{self.store.pk}/")
+        self.transaction.refresh_from_db()
+        self.assertIsNotNone(self.transaction.deleted_at)
+
+    def test_staff_can_delete_another_users_transaction(self):
+        staff = User.objects.create_user(username="staff", password="testpass123", is_staff=True)
+        self.client.force_login(staff)
+
+        response = self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        self.assertRedirects(response, f"/stores/{self.store.pk}/")
+        self.transaction.refresh_from_db()
+        self.assertIsNotNone(self.transaction.deleted_at)
+
+    def test_delete_records_the_timestamp(self):
+        self.client.force_login(self.vendor)
+
+        before = timezone.now()
+        self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+        after = timezone.now()
+
+        self.transaction.refresh_from_db()
+        self.assertGreaterEqual(self.transaction.deleted_at, before)
+        self.assertLessEqual(self.transaction.deleted_at, after)
+
+    def test_other_users_cannot_delete_the_transaction(self):
+        other_user = User.objects.create_user(username="other", password="testpass123")
+        self.client.force_login(other_user)
+
+        response = self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        self.assertEqual(response.status_code, 404)
+        self.transaction.refresh_from_db()
+        self.assertIsNone(self.transaction.deleted_at)
+
+    def test_requires_authentication(self):
+        response = self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        self.assertEqual(response.status_code, 302)
+        self.transaction.refresh_from_db()
+        self.assertIsNone(self.transaction.deleted_at)
+
+    def test_deleted_transaction_stays_in_the_database(self):
+        self.client.force_login(self.vendor)
+
+        self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        self.assertTrue(Transaction.objects.filter(pk=self.transaction.pk).exists())
+
+    def test_deleted_transaction_is_hidden_from_the_dashboard(self):
+        self.client.force_login(self.vendor)
+        self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        response = self.client.get(f"/stores/{self.store.pk}/")
+
+        self.assertNotIn(self.transaction, response.context["transactions"])
+
+    def test_deleted_transaction_detail_page_404s(self):
+        self.client.force_login(self.vendor)
+        self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        response = self.client.get(f"/transactions/{self.transaction.pk}/")
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_deleting_twice_404s_the_second_time(self):
+        self.client.force_login(self.vendor)
+        self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        response = self.client.post(f"/transactions/{self.transaction.pk}/delete/")
+
+        self.assertEqual(response.status_code, 404)
+
+
 class DashboardViewTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="vendor", password="testpass123")
         self.store = Store.objects.create(owner=self.user, name="Test Tindahan")
         self.client.force_login(self.user)
+
+    def test_dashboard_is_not_browser_cached(self):
+        # Otherwise clicking "Back" after a correction shows a stale, pre-correction snapshot
+        # (browser back-forward cache) instead of refetching current data from the server.
+        response = self.client.get(f"/stores/{self.store.pk}/")
+
+        self.assertIn("no-store", response.headers["Cache-Control"])
 
     def test_pending_approval_transactions_are_excluded_from_needs_review(self):
         flagged = save_receipt_extraction(
@@ -410,8 +584,6 @@ class ListViewsTests(TestCase):
         self.assertEqual(len(response.context["review_transactions"]), 6)
 
     def test_inventory_list_shows_more_than_five(self):
-        from ledger.models import InventoryItem
-
         for i in range(6):
             InventoryItem.objects.create(store=self.store, name=f"Item {i}")
 
