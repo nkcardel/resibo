@@ -25,9 +25,9 @@
           <td class="px-4 py-2">
             <a href="{% url 'transaction-detail' transaction.pk %}">{{ transaction.recorded_at|date:"M j, Y" }}</a>
           </td>
-          <td class="px-4 py-2 text-gray-500">{{ transaction.created_at|date:"M j, Y" }}</td>
-          <td class="px-4 py-2 text-gray-500">{{ transaction.invoice_number|default:"—" }}</td>
-          <td class="px-4 py-2 text-gray-500">{{ transaction.get_payment_method_display }}</td>
+          <td class="px-4 py-2">{{ transaction.created_at|date:"M j, Y" }}</td>
+          <td class="px-4 py-2">{{ transaction.invoice_number|default:"—" }}</td>
+          <td class="px-4 py-2">{{ transaction.get_payment_method_display }}</td>
           <td class="px-4 py-2">₱{{ transaction.total_amount }}</td>
           {% if column_mode == "status" %}
             <td class="px-4 py-2">

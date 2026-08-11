@@ -48,6 +48,42 @@ Response includes structured extraction JSON and the saved transaction.
 python manage.py drf_create_token <username>
 ```
 
+## Receipt photo storage
+
+By default, uploaded receipt photos are saved to the local filesystem (`resibo-backend/media/`) — fine for local dev, but most hosts (Heroku, Render, etc.) have an ephemeral filesystem that wipes them on every deploy/restart.
+
+To store them in S3 instead:
+
+1. Create a private S3 bucket (keep "Block all public access" on — photos are served via short-lived signed URLs, not public ACLs).
+2. Create an IAM user with a policy scoped to just that bucket:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::YOUR_BUCKET_NAME/*"
+       },
+       {
+         "Effect": "Allow",
+         "Action": ["s3:ListBucket"],
+         "Resource": "arn:aws:s3:::YOUR_BUCKET_NAME"
+       }
+     ]
+   }
+   ```
+   The `ListBucket` statement is required because `AWS_S3_FILE_OVERWRITE = False` makes every upload check whether the filename already exists first (a `HeadObject` call) — without `ListBucket`, S3 returns 403 instead of 404 for that check on new files, since it won't confirm/deny a key's existence to a caller who can't list the bucket.
+3. Set these in `.env` (see `.env.example`):
+   ```
+   AWS_STORAGE_BUCKET_NAME=your-bucket-name
+   AWS_ACCESS_KEY_ID=...
+   AWS_SECRET_ACCESS_KEY=...
+   AWS_S3_REGION_NAME=ap-southeast-1
+   ```
+
+Leaving `AWS_STORAGE_BUCKET_NAME` blank keeps local filesystem storage — nothing else changes. `receipt_image` is a plain Django `ImageField`, so the app code doesn't know or care which backend is active.
+
 ## Testing
 
 Tests live in `ledger/tests/`, split into two modules:

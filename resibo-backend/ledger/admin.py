@@ -1,4 +1,6 @@
 from django.contrib import admin
+from django.utils.html import format_html
+
 from ledger.models import InventoryItem, LineItem, Store, Transaction
 
 
@@ -18,6 +20,7 @@ class TransactionAdmin(admin.ModelAdmin):
     list_display = [
         "store",
         "invoice_number",
+        "receipt_photo",
         "transaction_type",
         "payment_method",
         "total_amount",
@@ -37,6 +40,15 @@ class TransactionAdmin(admin.ModelAdmin):
     ]
     search_fields = ["invoice_number"]
     inlines = [LineItemInline]
+
+    @admin.display(description="Receipt photo")
+    def receipt_photo(self, obj):
+        if not obj.receipt_image:
+            return "—"
+        # Same .url property the transaction detail page uses to fetch/display the
+        # photo — a freshly-generated, time-limited signed S3 URL, not a stored one
+        # (a stored URL would go stale once its signature expires).
+        return format_html('<a href="{0}" target="_blank">{0}</a>', obj.receipt_image.url)
 
 
 @admin.register(InventoryItem)
