@@ -7,8 +7,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-gray-50 text-gray-900">
-  <nav class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-1">
+  <nav class="bg-white border-b border-gray-200 px-6 py-3 grid grid-cols-3 items-center">
+    <div class="flex items-center gap-1 justify-self-start">
       <a href="{% url 'dashboard' %}" class="font-semibold text-lg">Resibo</a>
       {% if store %}
         <span class="font-semibold text-lg text-gray-400">|</span>
@@ -16,14 +16,19 @@
       {% endif %}
     </div>
     {% if user.is_authenticated %}
-      <div class="flex items-center gap-4">
-        <a href="{% url 'dashboard' %}" class="text-sm text-gray-500 hover:text-gray-900">All Stores</a>
-        <form method="post" action="{% url 'logout' %}" class="flex items-center gap-3">
-          {% csrf_token %}
-          <span class="text-sm text-gray-500">{{ user.username|capfirst }}</span>
-          <button type="submit" class="text-sm text-gray-500 hover:text-gray-900">Log out</button>
-        </form>
+      <div class="flex items-center gap-4 justify-self-center">
+        {% if store %}
+          <a href="{% url 'transaction-list' store.pk %}" class="text-sm hover:text-gray-900 {% if request.resolver_match.url_name == 'transaction-list' %}font-semibold text-gray-900{% else %}text-gray-500{% endif %}">Sales</a>
+          <a href="{% url 'inventory-list' store.pk %}" class="text-sm hover:text-gray-900 {% if request.resolver_match.url_name == 'inventory-list' %}font-semibold text-gray-900{% else %}text-gray-500{% endif %}">Inventory</a>
+          <a href="{% url 'dashboard' %}" class="text-sm hover:text-gray-900 {% if request.resolver_match.url_name == 'dashboard' %}font-semibold text-gray-900{% else %}text-gray-500{% endif %}">All Stores</a>
+        {% endif %}
       </div>
+      <form method="post" action="{% url 'logout' %}" class="justify-self-end flex items-center gap-2">
+        {% csrf_token %}
+        <span class="text-sm text-gray-500">{{ user.username|capfirst }}</span>
+        <span class="text-sm">|</span>
+        <button type="submit" class="text-sm text-gray-500 hover:text-gray-900">Log out</button>
+      </form>
     {% endif %}
   </nav>
   {% if messages %}
