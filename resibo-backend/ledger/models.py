@@ -61,7 +61,7 @@ class Transaction(models.Model):
         help_text="Invoice / sales invoice number printed on the receipt, if any.",
     )
     notes = models.TextField(blank=True)
-    receipt_image = models.ImageField(
+    receipt_image = models.FileField(
         upload_to="receipts/%Y/%m/",
         null=True,
         blank=True,
@@ -77,6 +77,17 @@ class Transaction(models.Model):
         default=False,
         help_text="Line items were corrected and are awaiting admin approval.",
     )
+    totals_mismatch = models.BooleanField(
+        default=False,
+        help_text="Extracted line items don't sum to the extracted total — likely a misread receipt.",
+    )
+    line_items_total = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Sum of the line items' amounts, stored alongside total_amount so a mismatch can be explained without re-summing.",
+    )
     deleted_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -89,6 +100,16 @@ class Transaction(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_transaction_type_display()} — {self.store.name}"
+
+    @property
+    def totals_discrepancy(self):
+        if self.total_amount is None or self.line_items_total is None:
+            return None
+        return abs(self.total_amount - self.line_items_total)
+
+    @property
+    def receipt_is_pdf(self) -> bool:
+        return bool(self.receipt_image) and self.receipt_image.name.lower().endswith(".pdf")
 
 
 class LineItem(models.Model):

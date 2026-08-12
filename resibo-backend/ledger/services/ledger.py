@@ -65,8 +65,11 @@ def save_receipt_extraction(
     )
 
     total_amount = extraction.total_amount
+    totals_mismatch = False
     if total_amount is None:
         total_amount = line_items_sum
+    else:
+        totals_mismatch = abs(total_amount - line_items_sum) > Decimal("0.01")
 
     ledger_transaction = Transaction.objects.create(
         store=store,
@@ -79,6 +82,8 @@ def save_receipt_extraction(
         recorded_at=recorded_at,
         extraction_raw=extraction_raw,
         needs_review=True,
+        totals_mismatch=totals_mismatch,
+        line_items_total=line_items_sum,
     )
 
     for item in extraction.line_items:
@@ -138,7 +143,18 @@ def apply_line_item_corrections(
 
     LineItem.objects.bulk_update(line_items, ["name", "quantity", "unit_price", "line_total"])
 
+    corrected_total = sum(item.line_total for item in line_items)
     ledger_transaction.recorded_at = recorded_at
-    ledger_transaction.total_amount = sum(item.line_total for item in line_items)
+    ledger_transaction.total_amount = corrected_total
+    ledger_transaction.line_items_total = corrected_total
+    ledger_transaction.totals_mismatch = False
     ledger_transaction.pending_approval = True
-    ledger_transaction.save(update_fields=["recorded_at", "total_amount", "pending_approval"])
+    ledger_transaction.save(
+        update_fields=[
+            "recorded_at",
+            "total_amount",
+            "line_items_total",
+            "totals_mismatch",
+            "pending_approval",
+        ]
+    )

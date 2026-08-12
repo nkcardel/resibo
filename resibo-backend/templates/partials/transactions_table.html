@@ -16,27 +16,33 @@
       </thead>
       <tbody class="divide-y divide-gray-100">
         {% for transaction in transactions %}
-        <tr class="cursor-pointer {{ hover_class|default:"hover:bg-gray-50" }}" data-href="{% url 'transaction-detail' transaction.pk %}">
+        <tr class="cursor-pointer {{ hover_class|default:"hover:bg-gray-50" }}" data-href="{% url 'transaction-detail' transaction.pk %}" data-automation-id="transaction-row-{{ transaction.pk }}">
           {% if show_store_column %}
             <td class="px-4 py-2">
-              <a href="{% url 'store-dashboard' transaction.store.pk %}">{{ transaction.store.name }}</a>
+              <a href="{% url 'store-dashboard' transaction.store.pk %}" data-automation-id="transaction-store-link-{{ transaction.pk }}">{{ transaction.store.name }}</a>
             </td>
           {% endif %}
           <td class="px-4 py-2">
-            <a href="{% url 'transaction-detail' transaction.pk %}">{{ transaction.recorded_at|date:"M j, Y" }}</a>
+            <a href="{% url 'transaction-detail' transaction.pk %}" data-automation-id="transaction-date-link-{{ transaction.pk }}">{{ transaction.recorded_at|date:"M j, Y" }}</a>
           </td>
           <td class="px-4 py-2">{{ transaction.created_at|date:"M j, Y" }}</td>
           <td class="px-4 py-2">{{ transaction.invoice_number|default:"—" }}</td>
           <td class="px-4 py-2">{{ transaction.get_payment_method_display }}</td>
-          <td class="px-4 py-2">₱{{ transaction.total_amount }}</td>
+          <td class="px-4 py-2">
+            {% if transaction.totals_mismatch %}
+              <span title="Receipt total is ₱{{ transaction.total_amount }}, but the line items add up to ₱{{ transaction.line_items_total }} — off by ₱{{ transaction.totals_discrepancy }}" class="text-red-700 font-medium" data-automation-id="transaction-totals-mismatch-badge-{{ transaction.pk }}">₱{{ transaction.total_amount }}</span>
+            {% else %}
+              ₱{{ transaction.total_amount }}
+            {% endif %}
+          </td>
           {% if column_mode == "status" %}
             <td class="px-4 py-2">
               {% if not transaction.needs_review %}
-                <span class="text-green-700 bg-green-100 text-xs px-2 py-0.5 rounded-full">Verified</span>
+                <span class="text-green-700 bg-green-100 text-xs px-2 py-0.5 rounded-full" data-automation-id="transaction-status-badge-{{ transaction.pk }}">Verified</span>
               {% elif transaction.pending_approval %}
-                <span class="text-blue-700 bg-blue-100 text-xs px-2 py-0.5 rounded-full">Pending approval</span>
+                <span class="text-blue-700 bg-blue-100 text-xs px-2 py-0.5 rounded-full" data-automation-id="transaction-status-badge-{{ transaction.pk }}">Pending approval</span>
               {% else %}
-                <span class="text-amber-700 bg-amber-100 text-xs px-2 py-0.5 rounded-full">Needs review</span>
+                <span class="text-amber-700 bg-amber-100 text-xs px-2 py-0.5 rounded-full" data-automation-id="transaction-status-badge-{{ transaction.pk }}">Needs review</span>
               {% endif %}
             </td>
           {% endif %}

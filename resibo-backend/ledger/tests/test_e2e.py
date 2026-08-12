@@ -1,4 +1,14 @@
+import os
 from decimal import Decimal
+
+# Playwright's sync API leaks asyncio's private "current running loop" marker onto
+# whichever thread calls it (playwright/_impl/_sync_base.py sets it via
+# asyncio._set_running_loop and never clears it), which makes Django's async-safety
+# check see a false positive "running event loop" on the main test thread and raise
+# SynchronousOnlyOperation on the next ORM call. Nothing is actually running
+# concurrently against the DB here — this must be set before Django's DB layer is
+# imported/used.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 
 from django.contrib.auth import get_user_model
 from django.test import LiveServerTestCase

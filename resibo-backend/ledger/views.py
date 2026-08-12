@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -18,7 +19,7 @@ from rest_framework.views import APIView
 
 from ledger.models import InventoryItem, Store, Transaction
 from ledger.schemas import ReceiptExtraction
-from ledger.serializers import ReceiptUploadSerializer, TransactionSerializer
+from ledger.serializers import ReceiptUploadSerializer, TransactionSerializer, validate_receipt_file
 from ledger.services.ledger import (
     apply_line_item_corrections,
     get_or_create_default_store,
@@ -173,6 +174,12 @@ class ReceiptUploadPageView(LoginRequiredMixin, View):
         image = request.FILES.get("image")
         if not image:
             messages.error(request, "Choose a receipt photo to upload.")
+            return redirect("store-dashboard", store_id=store.pk)
+
+        try:
+            validate_receipt_file(image)
+        except ValidationError as exc:
+            messages.error(request, exc.message)
             return redirect("store-dashboard", store_id=store.pk)
 
         ledger_transaction = _extract_and_save(request, store, image)

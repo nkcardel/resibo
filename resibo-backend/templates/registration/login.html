@@ -5,23 +5,23 @@
 {% block content %}
 <div class="max-w-sm mx-auto mt-16">
   <h1 class="text-2xl font-semibold mb-6 text-center">Resibo</h1>
-  <form method="post" class="bg-white rounded-lg border border-gray-200 p-6 space-y-4">
+  <form method="post" class="bg-white rounded-lg border border-gray-200 p-6 space-y-4" data-automation-id="login-form">
     {% csrf_token %}
     {% if form.errors %}
-      <p class="text-sm text-red-600">Incorrect username or password.</p>
+      <p class="text-sm text-red-600" data-automation-id="login-error-message">Incorrect username or password.</p>
     {% endif %}
     <div>
       <label class="block text-sm text-gray-500 mb-1" for="{{ form.username.id_for_label }}">Username</label>
       <input type="text" name="username" id="{{ form.username.id_for_label }}"
-             class="w-full border border-gray-300 rounded px-3 py-2 text-sm" required autofocus>
+             class="w-full border border-gray-300 rounded px-3 py-2 text-sm" required autofocus data-automation-id="login-username-input">
     </div>
     <div>
       <label class="block text-sm text-gray-500 mb-1" for="{{ form.password.id_for_label }}">Password</label>
       <input type="password" name="password" id="{{ form.password.id_for_label }}"
-             class="w-full border border-gray-300 rounded px-3 py-2 text-sm" required>
+             class="w-full border border-gray-300 rounded px-3 py-2 text-sm" required data-automation-id="login-password-input">
     </div>
     <input type="hidden" name="next" value="{{ next }}">
-    <button type="submit" class="w-full bg-gray-900 text-white rounded py-2 text-sm font-medium">Log in</button>
+    <button type="submit" class="w-full bg-gray-900 text-white rounded py-2 text-sm font-medium" data-automation-id="login-submit">Log in</button>
   </form>
 </div>
 {% endblock %}
