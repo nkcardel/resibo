@@ -10,39 +10,97 @@
     method="post"
     action="{% url 'receipt-upload' store.pk %}"
     enctype="multipart/form-data"
-    class="flex flex-wrap items-center gap-3 bg-white border border-gray-200 rounded-lg px-4 py-3"
+    class="bg-white border border-gray-200 rounded-lg px-4 py-3"
+    data-automation-id="receipt-upload-form"
   >
     {% csrf_token %}
-    <label for="receipt-image" class="text-sm font-medium text-gray-700">Upload a receipt photo</label>
-    <span class="inline-flex items-center gap-2">
+    <div class="mb-3">
+      <label for="receipt-image" class="text-sm font-medium text-gray-700">Upload a receipt photo or PDF</label>
+      <p class="text-xs text-gray-500" data-automation-id="upload-guidelines">One receipt per upload. If it's a multi-page PDF, all pages must be the same receipt — upload separate receipts separately.</p>
+    </div>
+    <label
+      for="receipt-image"
+      id="receipt-dropzone"
+      class="flex flex-col items-center justify-center gap-2 text-center border-2 border-dashed border-gray-300 rounded-lg px-4 py-8 cursor-pointer transition-colors hover:border-gray-400 hover:bg-gray-50"
+      data-automation-id="receipt-dropzone"
+    >
+      <svg class="h-8 w-8 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 8.25 12 3.75m0 0L7.5 8.25M12 3.75v12" />
+      </svg>
+      <span class="text-sm text-gray-600">
+        <span class="font-medium text-gray-900">Click to upload</span> or drag and drop
+      </span>
+      <span id="receipt-filename" class="text-xs text-gray-500" data-automation-id="receipt-filename">PNG, JPG, or PDF</span>
       <input
         type="file"
         id="receipt-image"
         name="image"
-        accept="image/*"
-        capture="environment"
+        accept="image/*,application/pdf"
         required
-        class="text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-sm file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200"
+        class="sr-only"
+        data-automation-id="receipt-image-input"
       >
-      <svg id="upload-spinner" class="hidden animate-spin h-4 w-4 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+    </label>
+    <div class="flex items-center justify-end gap-3 mt-3">
+      <svg id="upload-spinner" class="hidden animate-spin h-4 w-4 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" data-automation-id="upload-spinner">
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
       </svg>
-    </span>
-    <button
-      type="submit"
-      class="ml-auto bg-gray-900 text-white text-sm font-medium px-4 py-1.5 rounded hover:bg-gray-800"
-    >
-      Upload
-    </button>
+      <button
+        type="submit"
+        class="bg-gray-900 text-white text-sm font-medium px-4 py-1.5 rounded hover:bg-gray-800"
+        data-automation-id="receipt-upload-submit"
+      >
+        Upload
+      </button>
+    </div>
   </form>
 </section>
 <script>
-  document.getElementById("receipt-upload-form").addEventListener("submit", function (event) {
-    if (!event.target.checkValidity()) return;
-    document.getElementById("upload-spinner").classList.remove("hidden");
-    document.querySelector("#receipt-upload-form button[type=submit]").disabled = true;
-  });
+  (function () {
+    var form = document.getElementById("receipt-upload-form");
+    var dropzone = document.getElementById("receipt-dropzone");
+    var input = document.getElementById("receipt-image");
+    var filename = document.getElementById("receipt-filename");
+
+    function showFile(file) {
+      filename.textContent = file ? file.name : "PNG, JPG, or PDF";
+    }
+
+    input.addEventListener("change", function () {
+      showFile(input.files[0]);
+    });
+
+    ["dragenter", "dragover"].forEach(function (eventName) {
+      dropzone.addEventListener(eventName, function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        dropzone.classList.add("border-gray-900", "bg-gray-50");
+      });
+    });
+
+    ["dragleave", "drop"].forEach(function (eventName) {
+      dropzone.addEventListener(eventName, function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        dropzone.classList.remove("border-gray-900", "bg-gray-50");
+      });
+    });
+
+    dropzone.addEventListener("drop", function (event) {
+      var files = event.dataTransfer.files;
+      if (files.length) {
+        input.files = files;
+        showFile(files[0]);
+      }
+    });
+
+    form.addEventListener("submit", function (event) {
+      if (!event.target.checkValidity()) return;
+      document.getElementById("upload-spinner").classList.remove("hidden");
+      document.querySelector("#receipt-upload-form button[type=submit]").disabled = true;
+    });
+  })();
 </script>
 
 {% if user.is_staff %}
@@ -53,7 +111,7 @@
       <span class="text-sm font-normal text-gray-500">({{ pending_approvals|length }})</span>
     </h2>
     {% if pending_approvals|length > 5 %}
-      <a href="{% url 'pending-approval-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+      <a href="{% url 'pending-approval-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900" data-automation-id="pending-approval-view-all-link">View all &rarr;</a>
     {% endif %}
   </div>
   {% include "partials/transactions_table.html" with transactions=pending_approvals|slice:":5" column_mode="none" border_class="border-blue-200" thead_class="bg-blue-50 text-blue-800" hover_class="hover:bg-blue-50" empty_message="Nothing awaiting approval." %}
@@ -67,7 +125,7 @@
       <span class="text-sm font-normal text-gray-500">({{ review_transactions|length }})</span>
     </h2>
     {% if review_transactions|length > 5 %}
-      <a href="{% url 'needs-review-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+      <a href="{% url 'needs-review-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900" data-automation-id="needs-review-view-all-link">View all &rarr;</a>
     {% endif %}
   </div>
   {% include "partials/transactions_table.html" with transactions=review_transactions|slice:":5" column_mode="none" border_class="border-amber-200" thead_class="bg-amber-50 text-amber-800" hover_class="hover:bg-amber-50" empty_message="Nothing flagged — all receipts reconciled." %}
@@ -77,7 +135,7 @@
   <div class="flex items-center justify-between mb-3">
     <h2 class="text-lg font-medium">Recent transactions</h2>
     {% if transactions|length > 5 %}
-      <a href="{% url 'transaction-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+      <a href="{% url 'transaction-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900" data-automation-id="transactions-view-all-link">View all &rarr;</a>
     {% endif %}
   </div>
   {% include "partials/transactions_table.html" with transactions=transactions|slice:":5" column_mode="status" empty_message="No transactions yet." %}
@@ -87,7 +145,7 @@
   <div class="flex items-center justify-between mb-3">
     <h2 class="text-lg font-medium">Inventory</h2>
     {% if inventory_items|length > 5 %}
-      <a href="{% url 'inventory-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900">View all &rarr;</a>
+      <a href="{% url 'inventory-list' store.pk %}" class="text-sm text-gray-500 hover:text-gray-900" data-automation-id="inventory-view-all-link">View all &rarr;</a>
     {% endif %}
   </div>
   {% include "partials/inventory_table.html" with inventory_items=inventory_items|slice:":5" %}

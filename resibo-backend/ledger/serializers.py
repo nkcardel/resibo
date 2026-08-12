@@ -1,6 +1,15 @@
+from django.core.exceptions import ValidationError
 from rest_framework import serializers
 
 from ledger.models import InventoryItem, LineItem, Transaction
+
+
+def validate_receipt_file(value):
+    """Shared by ReceiptUploadSerializer and the plain-Django web upload view."""
+    content_type = getattr(value, "content_type", "") or ""
+    if content_type != "application/pdf" and not content_type.startswith("image/"):
+        raise ValidationError("Upload a receipt photo or a PDF.")
+    return value
 
 
 class LineItemSerializer(serializers.ModelSerializer):
@@ -45,6 +54,6 @@ class InventoryItemSerializer(serializers.ModelSerializer):
 
 
 class ReceiptUploadSerializer(serializers.Serializer):
-    image = serializers.ImageField()
+    image = serializers.FileField(validators=[validate_receipt_file])
     store_id = serializers.IntegerField(required=False)
     store_name = serializers.CharField(required=False, allow_blank=True, max_length=200)

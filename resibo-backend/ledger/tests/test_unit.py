@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -8,6 +9,7 @@ from rest_framework.test import APIClient
 from ledger.models import InventoryItem, Store, Transaction
 from ledger.schemas import ExtractedLineItem, ReceiptExtraction
 from ledger.schemas import TransactionType as ExtractedType
+from ledger.serializers import ReceiptUploadSerializer
 from ledger.services.ledger import save_receipt_extraction
 
 User = get_user_model()
@@ -326,7 +328,7 @@ class TransactionDetailNavbarTests(TestCase):
         response = self.client.get(f"/transactions/{transaction.pk}/")
 
         self.assertEqual(response.context["store"], store)
-        self.assertContains(response, f'<a href="/stores/{store.pk}/" class="font-semibold text-lg">Test Tindahan</a>')
+        self.assertContains(response, f'<a href="/stores/{store.pk}/" class="font-semibold text-lg" data-automation-id="nav-store-link">Test Tindahan</a>')
 
 
 class TransactionApprovalTests(TestCase):
@@ -706,3 +708,60 @@ class MultiStoreTests(TestCase):
         response = self.client.get(f"/stores/{other_store.pk}/")
 
         self.assertEqual(response.status_code, 200)
+
+
+class ReceiptUploadSerializerTests(TestCase):
+    def test_rejects_a_non_image_non_pdf_file(self):
+        upload = SimpleUploadedFile("notes.txt", b"hello", content_type="text/plain")
+
+        serializer = ReceiptUploadSerializer(data={"image": upload})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("image", serializer.errors)
+
+    def test_accepts_a_pdf(self):
+        upload = SimpleUploadedFile("receipt.pdf", b"%PDF-1.4 fake pdf bytes", content_type="application/pdf")
+
+        serializer = ReceiptUploadSerializer(data={"image": upload})
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_accepts_an_image(self):
+        upload = SimpleUploadedFile("receipt.jpg", b"fake jpeg bytes", content_type="image/jpeg")
+
+        serializer = ReceiptUploadSerializer(data={"image": upload})
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+
+class TransactionReceiptIsPdfTests(TestCase):
+    def setUp(self):
+        user = User.objects.create_user(username="vendor", password="testpass123")
+        self.store = Store.objects.create(owner=user, name="Test Tindahan")
+
+    def test_true_for_a_pdf_filename(self):
+        transaction = save_receipt_extraction(
+            store=self.store,
+            extraction=_extraction(total_amount=Decimal("80.00")),
+            receipt_image=SimpleUploadedFile("receipt.pdf", b"%PDF-1.4", content_type="application/pdf"),
+        )
+
+        self.assertTrue(transaction.receipt_is_pdf)
+
+    def test_false_for_an_image_filename(self):
+        transaction = save_receipt_extraction(
+            store=self.store,
+            extraction=_extraction(total_amount=Decimal("80.00")),
+            receipt_image=SimpleUploadedFile("receipt.jpg", b"fake", content_type="image/jpeg"),
+        )
+
+        self.assertFalse(transaction.receipt_is_pdf)
+
+    def test_false_when_no_receipt_image(self):
+        transaction = save_receipt_extraction(
+            store=self.store,
+            extraction=_extraction(total_amount=Decimal("80.00")),
+            receipt_image=None,
+        )
+
+        self.assertFalse(transaction.receipt_is_pdf)

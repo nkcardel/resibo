@@ -10,11 +10,11 @@
       </thead>
       <tbody class="divide-y divide-gray-100">
         {% for item in inventory_items %}
-        <tr class="{% if item.is_low_stock %}bg-red-50{% endif %}">
+        <tr class="{% if item.is_low_stock %}bg-red-50{% endif %}" data-automation-id="inventory-row-{{ item.pk }}">
           <td class="px-4 py-2">{{ item.name }}</td>
           <td class="px-4 py-2 {% if item.is_low_stock %}text-red-700 font-medium{% endif %}">
             {{ item.quantity_on_hand }}
-            {% if item.is_low_stock %}<span class="text-xs ml-1">(low)</span>{% endif %}
+            {% if item.is_low_stock %}<span class="text-xs ml-1" data-automation-id="inventory-low-stock-badge-{{ item.pk }}">(low)</span>{% endif %}
           </td>
           <td class="px-4 py-2 text-gray-500">{{ item.low_stock_threshold }}</td>
         </tr>
